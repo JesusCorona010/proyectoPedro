@@ -84,11 +84,11 @@ async function verificarStockBajo(notificarSistema = false) {
 
         if(productosBajos.length === 0) return;
 
-        mostrarNotificacion(`⚠️ ${productosBajos.length} producto(s) con stock bajo`, 'advertencia');
+        mostrarNotificacion(`${productosBajos.length} producto(s) con stock bajo`, 'advertencia');
 
         if(notificarSistema) {
             const nombres = productosBajos.slice(0, 3).map(p => `${p.nombre} (${p.stock})`).join(', ');
-            notificar('⚠️ Stock bajo', `Reabastecer: ${nombres}${productosBajos.length > 3 ? '...' : ''}`);
+            notificar('Stock bajo', `Reabastecer: ${nombres}${productosBajos.length > 3 ? '...' : ''}`);
         }
 
     } catch (error) {
@@ -698,7 +698,7 @@ async function sincronizarVentas() {
         const subidas = await subirVentasPendientes();
 
         if(subidas > 0) {
-            mostrarNotificacion(`✅ ${subidas} venta(s) sincronizada(s) con el servidor`);
+            mostrarNotificacion(`${subidas} venta(s) sincronizada(s) con el servidor`);
             notificar('Ventas sincronizadas', `Se subieron ${subidas} venta(s) hechas sin conexión`);
 
             // Se refresca lo que esté en pantalla
