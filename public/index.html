@@ -61,6 +61,15 @@
                     <label>Categoría</label>
                     <select id="inputCategoria"></select>
                 </div>
+                <div class="form-group">
+                    <label>Código de barras</label>
+                    <div class="input-escaner">
+                        <input type="text" id="inputCodigoBarras" placeholder="Escanea o escribe el código">
+                        <button type="button" class="btn-escanear" id="btnEscanearProducto" title="Escanear con cámara">
+                            <i class="fa-solid fa-barcode"></i>
+                        </button>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn-secondary" id="cancelarModal">Cancelar</button>
@@ -68,6 +77,23 @@
             </div>
         </div>
     </div>
+
+    <!-- MODAL ESCÁNER DE CÓDIGO DE BARRAS -->
+    <div id="modalEscaner" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-camera"></i> Escanear código</h2>
+                <span class="modal-close" id="cerrarEscaner">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="lectorCamara"></div>
+                <p class="escaner-ayuda">Apunta la cámara al código de barras del producto</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- INDICADOR DE CONEXIÓN -->
+    <div id="estadoConexion" class="estado-conexion"></div>
 
     <!-- SIDEBAR -->
     <aside class="sidebar">
@@ -92,6 +118,9 @@
                 <i class="fa-solid fa-calendar-week"></i> Historial
             </a>
         </nav>
+        <button class="btn-notificaciones" id="btnNotificaciones">
+            <i class="fa-solid fa-bell"></i> Activar notificaciones
+        </button>
     </aside>
 
     <!-- CONTENIDO PRINCIPAL -->
@@ -190,7 +219,12 @@
                 <!-- COLUMNA IZQUIERDA: Productos -->
                 <div class="ventas-productos">
                     <h2>Productos</h2>
-                    <input type="text" id="buscadorProducto" placeholder="Buscar producto...">
+                    <div class="input-escaner">
+                        <input type="text" id="buscadorProducto" placeholder="Buscar por nombre o código...">
+                        <button type="button" class="btn-escanear" id="btnEscanearVenta" title="Escanear con cámara">
+                            <i class="fa-solid fa-barcode"></i>
+                        </button>
+                    </div>
                     <div id="gridProductos"></div>
                 </div>
 
@@ -282,6 +316,10 @@
         </div>
     </div>
 
+    <!-- Lector de códigos de barras con la cámara -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Base de datos local (IndexedDB) -->
+    <script src="./js/db.js"></script>
     <script src="./js/app.js"></script>
 </body>
 </html>

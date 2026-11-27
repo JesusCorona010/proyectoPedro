@@ -153,13 +153,13 @@ app.get('/productos/:id', async (req, res) => {
 // Crear producto
 app.post('/productos', async (req, res) => {
     try {
-        const { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria } = req.body;
+        const { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, codigoBarras } = req.body;
 
         const sql = `
-            INSERT INTO productos (nombre, descripcion, precio_compra, precio_venta, stock, stock_minimo, id_categoria)
-            VALUES(?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO productos (nombre, descripcion, precio_compra, precio_venta, stock, stock_minimo, id_categoria, codigo_barras)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
         `;
-        const values = [nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria];
+        const values = [nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, codigoBarras || null];
         const [result] = await pool.query(sql, values);
 
         return res.status(201).json({
@@ -180,7 +180,7 @@ app.post('/productos', async (req, res) => {
 app.put('/productos/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria } = req.body;
+        const { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, codigoBarras } = req.body;
 
         const [existe] = await pool.query('SELECT id FROM productos WHERE id = ?', [id]);
 
@@ -198,10 +198,11 @@ app.put('/productos/:id', async (req, res) => {
                                  precio_venta = ?,
                                  stock = ?,
                                  stock_minimo = ?,
-                                 id_categoria = ?
+                                 id_categoria = ?,
+                                 codigo_barras = ?
                              WHERE id = ?
         `;
-        const values = [nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, id];
+        const values = [nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, codigoBarras || null, id];
         await pool.query(sql, values);
 
         return res.status(200).json({
@@ -251,15 +252,16 @@ app.delete('/productos/:id', async (req, res) => {
 app.post('/ventas', async (req, res) => {
     const con = await pool.getConnection();
     try {
-        const { productos, metodoPago } = req.body;
+        // fecha: viene cuando la venta se hizo sin conexión y se está sincronizando
+        const { productos, metodoPago, fecha } = req.body;
 
         await con.beginTransaction();
 
         const total = productos.reduce((acc, p) => acc + (p.cantidad * p.precioUnitario), 0);
 
         const [venta] = await con.query(
-            'INSERT INTO ventas(total, metodo_pago) VALUES(?, ?)',
-            [total, metodoPago]
+            'INSERT INTO ventas(total, metodo_pago, fecha_venta) VALUES(?, ?, ?)',
+            [total, metodoPago, fecha ? new Date(fecha) : new Date()]
         );
 
         for(const p of productos) {

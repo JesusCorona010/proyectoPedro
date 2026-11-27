@@ -75,7 +75,7 @@ function mostrarConfirmacion(titulo, mensaje) {
 
 // ALERTA DE STOCK BAJO
 
-async function verificarStockBajo() {
+async function verificarStockBajo(notificarSistema = false) {
     try {
         const res = await fetch(`${URL}/productos`);
         const data = await res.json();
@@ -85,6 +85,11 @@ async function verificarStockBajo() {
         if(productosBajos.length === 0) return;
 
         mostrarNotificacion(`⚠️ ${productosBajos.length} producto(s) con stock bajo`, 'advertencia');
+
+        if(notificarSistema) {
+            const nombres = productosBajos.slice(0, 3).map(p => `${p.nombre} (${p.stock})`).join(', ');
+            notificar('⚠️ Stock bajo', `Reabastecer: ${nombres}${productosBajos.length > 3 ? '...' : ''}`);
+        }
 
     } catch (error) {
         console.log('Hubo un error: ', error);
@@ -230,6 +235,7 @@ btnAgregarProducto.addEventListener('click', async () => {
     document.getElementById('inputPrecioVenta').value = '';
     document.getElementById('inputStock').value = '';
     document.getElementById('inputStockMinimo').value = '';
+    document.getElementById('inputCodigoBarras').value = '';
     await cargarCategoriasSelect();
     modal.classList.add('active');
 });
@@ -259,6 +265,7 @@ document.getElementById('guardarProducto').addEventListener('click', async () =>
     const stock = document.getElementById('inputStock').value;
     const stockMinimo = document.getElementById('inputStockMinimo').value;
     const idCategoria = document.getElementById('inputCategoria').value;
+    const codigoBarras = document.getElementById('inputCodigoBarras').value.trim();
 
     if(!nombre) {
         mostrarNotificacion('El nombre del producto es obligatorio', 'error');
@@ -285,7 +292,7 @@ document.getElementById('guardarProducto').addEventListener('click', async () =>
         return;
     }
 
-    const data = { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria };
+    const data = { nombre, descripcion, precioCompra, precioVenta, stock, stockMinimo, idCategoria, codigoBarras };
     const metodo = id ? 'PUT' : 'POST';
     const endpoint = id ? `${URL}/productos/${id}` : `${URL}/productos`;
 
@@ -323,6 +330,7 @@ async function editarProducto(id) {
     document.getElementById('inputPrecioVenta').value = p.precio_venta;
     document.getElementById('inputStock').value = p.stock;
     document.getElementById('inputStockMinimo').value = p.stock_minimo;
+    document.getElementById('inputCodigoBarras').value = p.codigo_barras || '';
     await cargarCategoriasSelect();
     document.getElementById('inputCategoria').value = p.id_categoria;
     modal.classList.add('active');
@@ -456,9 +464,22 @@ function seleccionarMetodo(metodo) {
 
 async function cargarVentas() {
     try {
-        const res = await fetch(`${URL}/productos`);
-        const data = await res.json();
-        productosDisponibles = data.data;
+        // Con internet: se trae del servidor y se guarda una copia local.
+        // Sin internet: se usa la copia local (IndexedDB), que ya trae descontadas las ventas offline.
+        if(navigator.onLine) {
+            const res = await fetch(`${URL}/productos`);
+            const data = await res.json();
+
+            if(data.success) {
+                productosDisponibles = data.data;
+                await guardarProductosLocal(productosDisponibles);
+            } else {
+                productosDisponibles = await obtenerProductosLocal();
+            }
+        } else {
+            productosDisponibles = await obtenerProductosLocal();
+            mostrarNotificacion('Sin conexión: usando catálogo guardado en el dispositivo', 'advertencia');
+        }
         carrito = [];
         metodoPago = 'efectivo';
         document.getElementById('btnEfectivo').classList.add('active');
@@ -471,7 +492,8 @@ async function cargarVentas() {
         document.getElementById('buscadorProducto').addEventListener('input', (e) => {
             const busqueda = e.target.value.toLowerCase();
             const filtrados = productosDisponibles.filter(p =>
-                p.nombre.toLowerCase().includes(busqueda)
+                p.nombre.toLowerCase().includes(busqueda) ||
+                (p.codigo_barras && p.codigo_barras.includes(busqueda))
             );
             renderizarGrid(filtrados);
         });
@@ -598,6 +620,12 @@ document.getElementById('btnRegistrarVenta').addEventListener('click', async () 
         precioUnitario: item.precio_venta
     }));
 
+    // Sin internet: la venta se guarda en el dispositivo y se sube después
+    if(!navigator.onLine) {
+        await guardarVentaOffline(productos);
+        return;
+    }
+
     try {
         const res = await fetch(`${URL}/ventas`, {
             method: 'POST',
@@ -612,12 +640,82 @@ document.getElementById('btnRegistrarVenta').addEventListener('click', async () 
             window.open(`${URL}/ventas/${data.id}/ticket`, '_blank');
             await cargarVentas();
             cargarDashboard();
+            verificarStockBajo(true);
+        }
+    } catch (error) {
+        // Si el servidor no responde, también se guarda offline para no perder la venta
+        console.log('Hubo un error: ', error);
+        await guardarVentaOffline(productos);
+    }
+});
+
+// VENTAS SIN CONEXIÓN
+
+async function guardarVentaOffline(productos) {
+    try {
+        const total = productos.reduce((acc, p) => acc + (p.cantidad * p.precioUnitario), 0);
+
+        await guardarVentaPendiente({
+            productos,
+            metodoPago,
+            total,
+            fecha: new Date().toISOString()
+        });
+        await descontarStockLocal(productos);
+
+        // Se refleja el nuevo stock en pantalla sin ir al servidor
+        productosDisponibles = await obtenerProductosLocal();
+        carrito = [];
+        renderizarGrid(productosDisponibles);
+        renderizarCarrito();
+
+        mostrarNotificacion(`Sin conexión: venta de $${total.toFixed(2)} guardada. Se subirá al volver el internet`, 'advertencia');
+        notificar('Venta guardada sin conexión', `Total $${total.toFixed(2)}. Se sincronizará automáticamente.`);
+
+        registrarSincronizacion().catch(() => {});
+        actualizarEstadoConexion();
+    } catch (error) {
+        console.log('Hubo un error: ', error);
+        mostrarNotificacion('No se pudo guardar la venta en el dispositivo', 'error');
+    }
+}
+
+// Le pide al service worker que avise cuando vuelva la conexión (Background Sync)
+async function registrarSincronizacion() {
+    if('serviceWorker' in navigator && 'SyncManager' in window) {
+        const registro = await navigator.serviceWorker.ready;
+        await registro.sync.register('sync-ventas');
+    }
+}
+
+let sincronizando = false;
+
+async function sincronizarVentas() {
+    if(sincronizando || !navigator.onLine) return;
+    sincronizando = true;
+
+    try {
+        const subidas = await subirVentasPendientes();
+
+        if(subidas > 0) {
+            mostrarNotificacion(`✅ ${subidas} venta(s) sincronizada(s) con el servidor`);
+            notificar('Ventas sincronizadas', `Se subieron ${subidas} venta(s) hechas sin conexión`);
+
+            // Se refresca lo que esté en pantalla
+            cargarDashboard();
+            const paginaActiva = document.querySelector('.page.active').id;
+            if(paginaActiva === 'ventas') cargarVentas();
+            if(paginaActiva === 'historial') cargarHistorial();
+            if(paginaActiva === 'productos') cargarProductos();
+            verificarStockBajo(true);
         }
     } catch (error) {
         console.log('Hubo un error: ', error);
-        mostrarNotificacion('Hubo un error al registrar la venta', 'error');
+    } finally {
+        sincronizando = false;
+        actualizarEstadoConexion();
     }
-});
+}
 
 // HISTORIAL POR DÍA
 
@@ -772,3 +870,190 @@ window.addEventListener('load', () => {
         splash.addEventListener('transitionend', () => splash.remove());
     }, tiempoRestante);
 });
+
+
+// INDICADOR DE CONEXIÓN
+
+async function actualizarEstadoConexion() {
+    const indicador = document.getElementById('estadoConexion');
+    let pendientes = 0;
+
+    try {
+        pendientes = (await obtenerVentasPendientes()).length;
+    } catch (error) {
+        console.log('Hubo un error: ', error);
+    }
+
+    const textoPendientes = pendientes > 0 ? ` · ${pendientes} venta(s) por subir` : '';
+
+    if(navigator.onLine) {
+        indicador.className = 'estado-conexion en-linea';
+        indicador.innerHTML = `<i class="fa-solid fa-wifi"></i> En línea${textoPendientes}`;
+    } else {
+        indicador.className = 'estado-conexion sin-conexion';
+        indicador.innerHTML = `<i class="fa-solid fa-plane"></i> Sin conexión${textoPendientes}`;
+    }
+}
+
+window.addEventListener('online', () => {
+    mostrarNotificacion('Conexión recuperada, sincronizando...');
+    actualizarEstadoConexion();
+    sincronizarVentas();
+});
+
+window.addEventListener('offline', () => {
+    mostrarNotificacion('Sin conexión. Puedes seguir vendiendo, se guardará en el dispositivo', 'advertencia');
+    actualizarEstadoConexion();
+});
+
+// SERVICE WORKER
+
+if('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+        try {
+            await navigator.serviceWorker.register('/sw.js');
+            console.log('Service Worker registrado');
+        } catch (error) {
+            console.log('Error al registrar el Service Worker: ', error);
+        }
+    });
+
+    // El service worker avisa cuando regresó la conexión (Background Sync)
+    navigator.serviceWorker.addEventListener('message', (e) => {
+        if(e.data && e.data.tipo === 'sincronizar') sincronizarVentas();
+    });
+}
+
+// NOTIFICACIONES DEL SISTEMA (API Notification)
+
+const btnNotificaciones = document.getElementById('btnNotificaciones');
+
+function actualizarBotonNotificaciones() {
+    if(!('Notification' in window) || Notification.permission === 'granted') {
+        btnNotificaciones.style.display = 'none';
+    } else if(Notification.permission === 'denied') {
+        btnNotificaciones.innerHTML = '<i class="fa-solid fa-bell-slash"></i> Notificaciones bloqueadas';
+        btnNotificaciones.disabled = true;
+    }
+}
+
+btnNotificaciones.addEventListener('click', async () => {
+    const permiso = await Notification.requestPermission();
+
+    if(permiso === 'granted') {
+        mostrarNotificacion('Notificaciones activadas');
+        notificar('Magic Star', 'Te avisaremos de stock bajo y ventas sincronizadas');
+    } else {
+        mostrarNotificacion('No se dieron permisos para notificaciones', 'advertencia');
+    }
+    actualizarBotonNotificaciones();
+});
+
+async function notificar(titulo, mensaje) {
+    if(!('Notification' in window) || Notification.permission !== 'granted') return;
+
+    const opciones = {
+        body: mensaje,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        vibrate: [100, 50, 100]
+    };
+
+    try {
+        // Se muestra desde el service worker porque en celular "new Notification" no funciona
+        const registro = await navigator.serviceWorker.ready;
+        await registro.showNotification(titulo, opciones);
+    } catch (error) {
+        new Notification(titulo, opciones);
+    }
+}
+
+// ESCÁNER DE CÓDIGO DE BARRAS (Cámara + Vibración)
+
+const modalEscaner = document.getElementById('modalEscaner');
+let lector = null;
+let destinoEscaneo = null;   // 'venta' o 'producto'
+let codigoLeido = false;
+
+function vibrar(patron) {
+    if('vibrate' in navigator) navigator.vibrate(patron);
+}
+
+async function abrirEscaner(destino) {
+    if(typeof Html5Qrcode === 'undefined') {
+        mostrarNotificacion('El lector no está disponible. Revisa tu conexión', 'error');
+        return;
+    }
+
+    destinoEscaneo = destino;
+    codigoLeido = false;
+    modalEscaner.classList.add('active');
+
+    lector = new Html5Qrcode('lectorCamara');
+
+    try {
+        // El navegador pide permiso para usar la cámara la primera vez
+        await lector.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 260, height: 140 } },
+            codigoEscaneado
+        );
+    } catch (error) {
+        console.log('Hubo un error: ', error);
+        mostrarNotificacion('No se pudo acceder a la cámara. Revisa los permisos', 'error');
+        cerrarEscaner();
+    }
+}
+
+async function cerrarEscaner() {
+    if(lector) {
+        try {
+            if(lector.isScanning) await lector.stop();
+            lector.clear();
+        } catch (error) {
+            console.log('Hubo un error: ', error);
+        }
+        lector = null;
+    }
+    modalEscaner.classList.remove('active');
+}
+
+function codigoEscaneado(codigo) {
+    if(codigoLeido) return;   // evita leer el mismo código varias veces seguidas
+    codigoLeido = true;
+    cerrarEscaner();
+
+    if(destinoEscaneo === 'producto') {
+        document.getElementById('inputCodigoBarras').value = codigo;
+        vibrar(150);
+        mostrarNotificacion(`Código leído: ${codigo}`);
+        return;
+    }
+
+    const producto = productosDisponibles.find(p => p.codigo_barras === codigo);
+
+    if(!producto) {
+        vibrar([100, 80, 100, 80, 100]);   // vibración de error
+        mostrarNotificacion(`No hay ningún producto con el código ${codigo}`, 'error');
+        return;
+    }
+
+    if(producto.stock === 0) {
+        vibrar([100, 80, 100, 80, 100]);
+        mostrarNotificacion(`${producto.nombre} está agotado`, 'advertencia');
+        return;
+    }
+
+    vibrar(150);
+    agregarAlCarrito(producto);
+    mostrarNotificacion(`${producto.nombre} agregado al carrito`);
+}
+
+document.getElementById('btnEscanearVenta').addEventListener('click', () => abrirEscaner('venta'));
+document.getElementById('btnEscanearProducto').addEventListener('click', () => abrirEscaner('producto'));
+document.getElementById('cerrarEscaner').addEventListener('click', cerrarEscaner);
+
+// INICIO
+actualizarEstadoConexion();
+actualizarBotonNotificaciones();
+sincronizarVentas();

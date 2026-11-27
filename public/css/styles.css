@@ -1106,3 +1106,77 @@ body {
     .splash-estrella { font-size: 4rem; }
     .splash-logo h1 { font-size: 1.8rem; }
 }
+
+/* INDICADOR DE CONEXIÓN */
+.estado-conexion {
+    position: fixed;
+    top: 14px;
+    right: 18px;
+    z-index: 900;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--white);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    transition: background-color 0.3s;
+}
+
+.estado-conexion.en-linea { background-color: var(--success); }
+.estado-conexion.sin-conexion { background-color: #f39c12; }
+
+/* BOTÓN DE NOTIFICACIONES (SIDEBAR) */
+.btn-notificaciones {
+    margin: auto 20px 25px;
+    padding: 10px;
+    border: 1px solid rgba(255,255,255,0.3);
+    border-radius: 8px;
+    background: rgba(255,255,255,0.1);
+    color: var(--white);
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+.btn-notificaciones:hover { background: rgba(255,255,255,0.2); }
+.btn-notificaciones:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* ESCÁNER */
+.input-escaner {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.input-escaner input {
+    flex: 1;
+    min-width: 0;
+}
+
+.btn-escanear {
+    padding: 0 14px;
+    border: none;
+    border-radius: 8px;
+    background-color: var(--primary);
+    color: var(--white);
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+
+.btn-escanear:hover { background-color: var(--secondary); }
+
+#modalEscaner { z-index: 2000; }
+
+#lectorCamara {
+    width: 100%;
+    max-width: 420px;
+    margin: 0 auto;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.escaner-ayuda {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.85rem;
+    margin-top: 12px;
+}
