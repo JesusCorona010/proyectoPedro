@@ -1,7 +1,8 @@
-// BASE DE DATOS LOCAL (IndexedDB)
-// Este archivo lo usan la app (app.js) y el service worker (sw.js)
+// DATOS LOCALES (IndexedDB)
+// Base de datos guardada en el dispositivo. Solo guarda y consulta datos, no habla con el servidor.
 //  - productos: copia del catálogo para consultarlo sin conexión
 //  - ventasPendientes: ventas hechas sin internet que faltan por subir al servidor
+// El envío de las ventas pendientes al servidor está en sincronizacion.js
 
 const DB_NOMBRE = 'magicstar-db';
 const DB_VERSION = 1;
@@ -81,36 +82,4 @@ function obtenerVentasPendientes() {
 
 function eliminarVentaPendiente(idLocal) {
     return operacionDB('ventasPendientes', 'readwrite', (store) => store.delete(idLocal));
-}
-
-// Sube al servidor todas las ventas pendientes. Regresa cuántas se subieron.
-async function subirVentasPendientes() {
-    const pendientes = await obtenerVentasPendientes();
-    let subidas = 0;
-
-    for(const venta of pendientes) {
-        try {
-            const res = await fetch('/ventas', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    productos: venta.productos,
-                    metodoPago: venta.metodoPago,
-                    fecha: venta.fecha
-                })
-            });
-            const data = await res.json();
-
-            if(data.success) {
-                // Se borra en cuanto se sube, para no duplicarla si se corta la conexión a la mitad
-                await eliminarVentaPendiente(venta.idLocal);
-                subidas++;
-            }
-        } catch (error) {
-            // Sigue sin conexión: se queda en la cola para el siguiente intento
-            break;
-        }
-    }
-
-    return subidas;
 }
