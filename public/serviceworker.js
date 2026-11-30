@@ -2,18 +2,19 @@
 // Caché estático: archivos base de la app (se guardan al instalar)
 // Caché dinámico: lo que se va consultando mientras se usa (API, fuentes, etc.)
 
-importScripts('/js/db.js');
-
-const CACHE_ESTATICO = 'magicstar-estatico-v1';
-const CACHE_DINAMICO = 'magicstar-dinamico-v1';
-const LIMITE_DINAMICO = 60;
+const CACHE_ESTATICO = 'magicstar-estatico-v6';
+const CACHE_DINAMICO = 'magicstar-dinamico-v6';
 
 const ARCHIVOS_ESTATICOS = [
     '/',
     '/index.html',
     '/css/styles.css',
     '/js/app.js',
-    '/js/db.js',
+    '/js/pwa/registro-sw.js',
+    '/js/pwa/datos-locales.js',
+    '/js/pwa/sincronizacion.js',
+    '/js/pwa/notificaciones.js',
+    '/js/pwa/camara-escaner.js',
     '/manifest.json',
     '/icons/icon-192.png',
     '/icons/icon-512.png'
@@ -24,8 +25,6 @@ const ARCHIVOS_CDN = [
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css',
     'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'
 ];
-
-const RUTAS_API = ['/productos', '/categorias', '/ventas'];
 
 // INSTALACIÓN: se llena el caché estático
 self.addEventListener('install', (e) => {
@@ -50,23 +49,16 @@ self.addEventListener('activate', (e) => {
     self.clients.claim();
 });
 
-// Evita que el caché dinámico crezca sin límite
-async function limpiarCache(nombre, limite) {
-    const cache = await caches.open(nombre);
-    const llaves = await cache.keys();
-    if(llaves.length > limite) {
-        await cache.delete(llaves[0]);
-        limpiarCache(nombre, limite);
-    }
-}
-
 // Estrategia para la API: primero red, si no hay conexión se usa lo último guardado
 async function redPrimero(request) {
     try {
         const respuesta = await fetch(request);
-        const cache = await caches.open(CACHE_DINAMICO);
-        cache.put(request, respuesta.clone());
-        limpiarCache(CACHE_DINAMICO, LIMITE_DINAMICO);
+
+        // Solo se guarda si la respuesta no es un error (404, 500, etc.)
+        if(respuesta.status < 400) {
+            const cache = await caches.open(CACHE_DINAMICO);
+            cache.put(request, respuesta.clone());
+        }
         return respuesta;
     } catch (error) {
         const enCache = await caches.match(request);
@@ -86,9 +78,11 @@ async function cachePrimero(request) {
 
     try {
         const respuesta = await fetch(request);
-        const cache = await caches.open(CACHE_DINAMICO);
-        cache.put(request, respuesta.clone());
-        limpiarCache(CACHE_DINAMICO, LIMITE_DINAMICO);
+
+        if(respuesta.status < 400) {
+            const cache = await caches.open(CACHE_DINAMICO);
+            cache.put(request, respuesta.clone());
+        }
         return respuesta;
     } catch (error) {
         // Si es una página y no hay red, se muestra la app guardada
@@ -98,44 +92,31 @@ async function cachePrimero(request) {
 }
 
 self.addEventListener('fetch', (e) => {
-    const { request } = e;
-
     // Solo se cachean las consultas (GET). Los POST/PUT/DELETE van directo al servidor.
-    if(request.method !== 'GET') return;
+    if(e.request.method !== 'GET') return;
 
-    const url = new URL(request.url);
-    const esApi = url.origin === self.location.origin &&
-                  RUTAS_API.some(ruta => url.pathname.startsWith(ruta));
+    const url = e.request.url;
+    const esApi = url.includes('/productos') || url.includes('/categorias') || url.includes('/ventas');
 
-    e.respondWith(esApi ? redPrimero(request) : cachePrimero(request));
+    if(esApi) {
+        e.respondWith(redPrimero(e.request));
+    } else {
+        e.respondWith(cachePrimero(e.request));
+    }
 });
 
 // SINCRONIZACIÓN EN SEGUNDO PLANO (Background Sync)
 // Se dispara cuando el navegador detecta que regresó la conexión
 self.addEventListener('sync', (e) => {
     if(e.tag === 'sync-ventas') {
-        e.waitUntil(sincronizarDesdeSW());
+        e.waitUntil(avisarALaPagina());
     }
 });
 
-async function sincronizarDesdeSW() {
+// El service worker solo avisa a la página, y la página (sincronizacion.js) sube las ventas
+async function avisarALaPagina() {
     const clientes = await self.clients.matchAll({ type: 'window' });
-
-    // Si la app está abierta, que ella sincronice (así actualiza la pantalla)
-    if(clientes.length > 0) {
-        clientes.forEach(c => c.postMessage({ tipo: 'sincronizar' }));
-        return;
-    }
-
-    // Si la app está cerrada, el service worker sube las ventas por su cuenta
-    const subidas = await subirVentasPendientes();
-    if(subidas > 0) {
-        await self.registration.showNotification('Magic Star', {
-            body: `${subidas} venta(s) sincronizada(s) con el servidor`,
-            icon: '/icons/icon-192.png',
-            badge: '/icons/icon-192.png'
-        });
-    }
+    clientes.forEach(c => c.postMessage({ tipo: 'sincronizar' }));
 }
 
 // Al tocar una notificación se abre (o enfoca) la app
