@@ -387,7 +387,7 @@ async function cargarCategorias() {
                 <td>${c.id}</td>
                 <td>${c.nombre}</td>
                 <td>${c.descripcion || 'Sin descripción'}</td>
-                <td>${new Date(c.fecha_registro).toLocaleDateString()}</td>
+                <td>${c.fecha_registro ? new Date(c.fecha_registro).toLocaleDateString() : '—'}</td>
                 <td>
                     <button class="btn-edit" onclick="editarCategoria(${c.id}, '${c.nombre}', '${c.descripcion || ''}')">
                         <i class="fa-solid fa-pen"></i>

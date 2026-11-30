@@ -1140,6 +1140,25 @@ body {
 .btn-notificaciones:hover { background: rgba(255,255,255,0.2); }
 .btn-notificaciones:disabled { opacity: 0.6; cursor: not-allowed; }
 
+/* Botón de notificaciones en móvil: solo el ícono, como un ítem más de la barra */
+@media (max-width: 768px) {
+    .btn-notificaciones {
+        margin: 6px 8px;
+        padding: 0;
+        width: 44px;
+        min-width: 44px;
+        flex: 0 0 auto;
+        font-size: 0;          /* oculta el texto */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .btn-notificaciones i {
+        font-size: 1.2rem;     /* el ícono sí se ve */
+    }
+}
+
 /* ESCÁNER */
 .input-escaner {
     display: flex;
